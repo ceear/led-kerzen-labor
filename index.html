@@ -101,6 +101,7 @@ pre{margin:0;background:#0e0b09;border:1px solid var(--line);border-radius:12px;
     <li><b>Der Diffusor ist am wichtigsten.</b> Die LED gehört 1–2 cm unter die Wachsoberfläche, nicht in einen Docht-Stummel. Erst dann streut das Licht durchs Wachs.</li>
     <li><b>Hohe PWM-Frequenz.</b> Nimm ab etwa 1 kHz (ESP32 LEDC), sonst flackert es auf Handykameras. WS2812 laufen mit rund 400 Hz – mit einer SK6812 wird es ruhiger.</li>
     <li><b>Wenig Strom reicht.</b> Eine Kerze strahlt kaum heller als 10–15 lm. Gedimmt wirkt es echter, und das Flackern fällt mehr auf.</li>
+    <li><b>Messdaten echter Kerzen.</b> Grundlage für das Preset „Echte Kerze“: <a href="https://cpldcpu.github.io/2016/01/05/reverse-engineering-a-real-candle" style="color:var(--acc)">cpldcpu – Reverse engineering a real candle</a> und <a href="https://hackaday.io/project/29331-another-candle" style="color:var(--acc)">Pierre Muth – Another Candle</a>.</li>
     <li><b>LEDs übereinander statt nebeneinander.</b> Mit Versatz läuft die Bewegung von unten nach oben, wie bei einer Flamme, die sich streckt.</li>
   </ul>
 </div></section>
@@ -114,7 +115,8 @@ const P=[
  {k:'hi',l:'Max-Helligkeit',u:'',min:.3,max:1,st:.01},
  {k:'jit',l:'Zittern',u:'',min:0,max:.15,st:.005,d:'Feines, schnelles Rauschen über dem Grundverlauf.'},
  {k:'gust',l:'Windstöße',u:'/min',min:0,max:30,st:.5,g:1,d:'Seltene Einbrüche, als würde jemand vorbeilaufen.'},
- {k:'depth',l:'Windstoß-Tiefe',u:'',min:0,max:.8,st:.05},
+ {k:'depth',l:'Windstoß-Stärke',u:'',min:0,max:.8,st:.05},
+ {k:'gf',l:'Windstoß-Schwingung',u:'Hz',min:0,max:15,st:.5,d:'Echte Flammen schwingen nach einem Luftzug mit ca. 5–10 Hz und beruhigen sich in 1–2 s wieder. Bei 0 gibt es nur einen Einbruch.'},
  {k:'coup',l:'LED-Kopplung',u:'',min:0,max:1,st:.05,g:1,d:'Bei 1 und ohne Versatz flackern alle LEDs gleich – dann bringen mehr LEDs nichts. Bei 0 flackert jede für sich.'},
  {k:'lag',l:'Versatz pro LED',u:'ms',min:0,max:300,st:10,d:'Jede LED weiter oben folgt mit dieser Verzögerung. Ab 2 LEDs entsteht Bewegung.'},
  {k:'K',l:'Farbtemperatur',u:'K',min:1500,max:3000,st:50,g:1,d:'Der Wert bei voller Helligkeit. Eine echte Kerze hat etwa 1850–1950 K.'},
@@ -122,14 +124,15 @@ const P=[
  {k:'speed',l:'Zeitlupe',u:'×',min:.1,max:2,st:.1,g:1,d:'Betrifft nur die Simulation, nicht den Export.'}
 ];
 const PR={
- 'Ruhige Kerze':{tau:120,rate:3,lo:.78,hi:1,jit:.015,gust:1,depth:.35,coup:.8,lag:60,K:1900,shift:300},
- 'Teelicht':{tau:70,rate:5,lo:.7,hi:1,jit:.03,gust:3,depth:.4,coup:.6,lag:40,K:1800,shift:400},
- 'Kirchenkerze':{tau:250,rate:1.5,lo:.88,hi:1,jit:.01,gust:.5,depth:.2,coup:.9,lag:30,K:2000,shift:200},
- 'Zugluft':{tau:50,rate:8,lo:.5,hi:1,jit:.04,gust:12,depth:.6,coup:.5,lag:90,K:1850,shift:500},
- 'Feuerschale':{tau:35,rate:12,lo:.35,hi:1,jit:.06,gust:6,depth:.5,coup:.25,lag:150,K:1650,shift:700},
- 'Billig-LED':{tau:5,rate:25,lo:.2,hi:1,jit:0,gust:0,depth:0,coup:1,lag:0,K:2400,shift:0}
+ 'Echte Kerze (gemessen)':{tau:220,rate:1.5,lo:.9,hi:1,jit:.01,gust:2,depth:.35,gf:6,coup:.85,lag:40,K:1900,shift:250},
+ 'Ruhige Kerze':{tau:120,rate:3,lo:.78,hi:1,jit:.015,gust:1,depth:.3,gf:5,coup:.8,lag:60,K:1900,shift:300},
+ 'Teelicht':{tau:70,rate:5,lo:.7,hi:1,jit:.03,gust:3,depth:.35,gf:6,coup:.6,lag:40,K:1800,shift:400},
+ 'Kirchenkerze':{tau:250,rate:1.5,lo:.88,hi:1,jit:.01,gust:.5,depth:.2,gf:5,coup:.9,lag:30,K:2000,shift:200},
+ 'Zugluft':{tau:50,rate:8,lo:.5,hi:1,jit:.04,gust:12,depth:.5,gf:8,coup:.5,lag:90,K:1850,shift:500},
+ 'Feuerschale':{tau:35,rate:12,lo:.35,hi:1,jit:.06,gust:6,depth:.5,gf:10,coup:.25,lag:150,K:1650,shift:700},
+ 'Billig-LED':{tau:5,rate:25,lo:.2,hi:1,jit:0,gust:0,depth:0,gf:0,coup:1,lag:0,K:2400,shift:0}
 };
-let S=Object.assign({n:2,speed:1,preset:'Teelicht'},PR['Teelicht']);
+let S=Object.assign({n:2,speed:1,preset:'Echte Kerze (gemessen)'},PR['Echte Kerze (gemessen)']);
 try{const s=JSON.parse(localStorage.getItem('kerzenlabor')||'null');if(s)Object.assign(S,s)}catch(e){}
 const save=()=>{try{localStorage.setItem('kerzenlabor',JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
@@ -152,14 +155,15 @@ $('ledsel').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if
 
 /* ---- Simulation: 20-ms-Ticks, identisch zum Export ---- */
 const DT=.02,HL=32,TR=300;
-let shared=1,gust=0,gustT=0,hp=0;const hist=new Float32Array(HL).fill(1);
+let shared=1,gust=0,gustT=0,env=0,ph=0,hp=0;const hist=new Float32Array(HL).fill(1);
 const L=[0,1,2].map(()=>({lvl:1,own:1,jit:0,b:1,tr:new Float32Array(TR).fill(1)}));
 let trp=0;
 function tick(){
   const a=1-Math.exp(-DT*1000/S.tau),R=Math.random;
   if(R()<S.rate*DT)shared=S.lo+R()*(S.hi-S.lo);
-  if(R()<S.gust/60*DT)gustT=S.depth;
+  if(R()<S.gust/60*DT){if(S.gf>0){env=S.depth;ph=0}else gustT=S.depth}
   gustT*=Math.exp(-DT/.35);
+  env*=Math.exp(-DT/.5);ph+=2*Math.PI*S.gf*DT;
   gust+=(gustT-gust)*(1-Math.exp(-DT/.06));
   hist[hp]=shared;
   for(let i=0;i<3;i++){
@@ -169,7 +173,8 @@ function tick(){
     const t=S.coup*s+(1-S.coup)*o.own;
     o.lvl+=(t-o.lvl)*a;
     o.jit+=((R()*2-1)-o.jit)*.5;
-    o.b=Math.min(1,Math.max(0,o.lvl*(1-gust)+S.jit*o.jit));
+    const osc=1+env*Math.sin(ph-2*Math.PI*S.gf*i*S.lag/1000);
+    o.b=Math.min(1,Math.max(0,o.lvl*(1-gust)*osc+S.jit*o.jit));
     o.tr[trp]=o.b;
   }
   hp=(hp+1)%HL;trp=(trp+1)%TR;
@@ -289,6 +294,7 @@ const float HI            = ${f(S.hi)};
 const float JITTER        = ${f(S.jit)};
 const float GUSTS_PER_MIN = ${f(S.gust)};
 const float GUST_DEPTH    = ${f(S.depth)};
+const float GUST_HZ       = ${f(S.gf)};   // 0 = nur Einbruch, sonst gedämpfte Schwingung
 const float COUPLING      = ${f(S.coup)};
 const float LAG_MS        = ${f(S.lag)};   // Versatz pro LED
 const float KELVIN        = ${f(S.K)};
@@ -297,7 +303,7 @@ const float GAMMA         = 2.2f;
 const float DT            = 0.02f;  // 50 Hz
 
 float lvl[NUM_LEDS], own[NUM_LEDS], jit[NUM_LEDS];
-float shared = HI, gust = 0, gustT = 0;
+float shared = HI, gust = 0, gustT = 0, env = 0, ph = 0;
 float hist[32]; uint8_t hp = 0;
 
 void setLed(int i, uint8_t r, uint8_t g, uint8_t b);  // z.B. LEDC-PWM oder FastLED
@@ -321,8 +327,12 @@ void candleSetup() {
 void candleTick() {
   const float a = 1.0f - expf(-DT * 1000.0f / TAU_MS);
   if (frand() < RATE * DT) shared = LO + frand() * (HI - LO);
-  if (frand() < GUSTS_PER_MIN / 60.0f * DT) gustT = GUST_DEPTH;
+  if (frand() < GUSTS_PER_MIN / 60.0f * DT) {
+    if (GUST_HZ > 0) { env = GUST_DEPTH; ph = 0; } else gustT = GUST_DEPTH;
+  }
   gustT *= expf(-DT / 0.35f);
+  env   *= expf(-DT / 0.5f);
+  ph    += 2 * PI * GUST_HZ * DT;
   gust  += (gustT - gust) * (1.0f - expf(-DT / 0.06f));
   hist[hp] = shared;
 
@@ -333,7 +343,8 @@ void candleTick() {
     float t = COUPLING * s + (1.0f - COUPLING) * own[i];
     lvl[i] += (t - lvl[i]) * a;
     jit[i] += ((frand() * 2 - 1) - jit[i]) * 0.5f;
-    float b = constrain(lvl[i] * (1 - gust) + JITTER * jit[i], 0.0f, 1.0f);
+    float osc = 1 + env * sinf(ph - 2 * PI * GUST_HZ * i * LAG_MS / 1000.0f);
+    float b = constrain(lvl[i] * (1 - gust) * osc + JITTER * jit[i], 0.0f, 1.0f);
 
     float r, g, bl;
     kelvinRGB(KELVIN - SHIFT_K * (1 - b), r, g, bl);
