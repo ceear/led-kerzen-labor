@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LED-Kerzen-Labor</title>
+<meta name="claude:search" content="Interaktive Simulation einer LED-Kerze mit einer bis drei LEDs in einer Wachshülle. Man spielt mit Reglern für Trägheit, Zielwechsel, Zittern, Windstöße, LED-Kopplung, Versatz und Farbtemperatur oder wählt Presets wie Teelicht, Zugluft oder Billig-LED. Dunkle, warme Bühne mit leuchtender Kerze, Helligkeitsverlauf und exportierbarem Arduino-Code. Flicker-Generator, Candle-Effect-Simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhig, nächtlich, handwerklich – ein Bastler-Labor bei Kerzenlicht
+   IDEA: eine Kerze auf dem Werktisch, daneben das Bedienpult der Firmware
+   PICTURE: Wachskerze mit innenliegenden LEDs, Licht streut durchs Wachs auf die Wand
+   COLOUR and TYPE: tiefes Rauchbraun, Wachscreme, Flammenorange; Manrope + JetBrains Mono für Code
+   LAYOUT: Bühne links groß, Pult rechts; darunter Verlauf, LED-Werte, Export; mobil gestapelt */
+:root{color-scheme:dark;--bg:#14100e;--panel:#1d1714;--line:#3a2e27;--ink:#f3ebe1;--mute:#b3a596;--acc:#ff8a2b;--wax:#efe4d2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:800;text-wrap:balance}
+h2{font-size:20px;margin:0 0 12px;font-weight:800}
+.sub{color:var(--mute);margin:0;max-width:62ch}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:12px"><div class="wrap">
+<h1>LED-Kerzen-Labor</h1>
+<p class="sub">Starte mit einem Preset und dreh dann an den Reglern. Die Simulation läuft in 20-ms-Ticks, genau wie der exportierte Code auf dem ESP32.</p>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start}
+.stage{position:relative;height:clamp(380px,62vh,600px);border-radius:18px;overflow:hidden;background:#0c0908;border:1px solid var(--line)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.stage .tag{position:absolute;left:14px;bottom:12px;font-size:13px;color:var(--mute)}
+.pult{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:15px}
+.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1a0f06;font-weight:800}
+.lbl{font-size:13px;color:var(--mute);margin:0 0 8px}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-bottom:12px}
+.ctl label{font-size:15px;font-weight:600}
+.ctl output{font:13px 'JetBrains Mono',monospace;color:var(--acc);white-space:nowrap;align-self:center}
+.ctl small{grid-column:1/-1;color:var(--mute);font-size:13px;line-height:1.35}
+.ctl input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px;margin:0}
+.grp{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.stage{height:clamp(340px,58vh,460px)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap main">
+  <div>
+    <div class="stage" id="stage"><canvas id="cv"></canvas><span class="tag" id="tag"></span></div>
+  </div>
+  <div class="pult">
+    <p class="lbl">Presets</p>
+    <div class="row" id="presets"></div>
+    <p class="lbl">Anzahl LEDs</p>
+    <div class="row" id="ledsel"></div>
+    <div id="ctls"></div>
+  </div>
+</div></section>
+
+<style>
+.lower{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.fig{position:relative;height:200px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.leds{display:grid;gap:10px}
+.led{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center}
+.sw{width:44px;height:44px;border-radius:50%;border:1px solid var(--line)}
+.led b{display:block;font-size:15px}
+.led code{font:13px 'JetBrains Mono',monospace;color:var(--mute);white-space:nowrap}
+@media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap lower">
+  <div class="card"><h2>Helligkeit der letzten 6 Sekunden</h2><div class="fig"><canvas id="tr"></canvas></div></div>
+  <div class="card"><h2>PWM-Werte (Gamma 2,2)</h2><div class="leds" id="leds"></div>
+    <p class="lbl" style="margin-top:14px">Das sind die Werte, die der Code an die LED schicken würde. Am Bildschirm wird ohne Gamma dargestellt.</p></div>
+</div></section>
+
+<style>
+.exp{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.btn{min-height:44px;padding:8px 18px;border-radius:10px;border:0;background:var(--acc);color:#1a0f06;font-weight:800}
+pre{margin:0;background:#0e0b09;border:1px solid var(--line);border-radius:12px;padding:14px;font:13px/1.5 'JetBrains Mono',monospace;color:#e8dccd;max-height:420px;overflow:auto}
+.tips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin:0;padding:0;list-style:none}
+.tips li{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;color:var(--mute);font-size:15px}
+.tips b{color:var(--ink)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="card">
+    <div class="exp"><h2 style="margin:0">Export: Arduino / ESP32</h2><button class="btn" id="copy">Code kopieren</button></div>
+    <pre id="code"></pre>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Beim Umbau beachten</h2>
+  <ul class="tips">
+    <li><b>Der Diffusor ist am wichtigsten.</b> Die LED gehört 1–2 cm unter die Wachsoberfläche, nicht in einen Docht-Stummel. Erst dann streut das Licht durchs Wachs.</li>
+    <li><b>Hohe PWM-Frequenz.</b> Nimm ab etwa 1 kHz (ESP32 LEDC), sonst flackert es auf Handykameras. WS2812 laufen mit rund 400 Hz – mit einer SK6812 wird es ruhiger.</li>
+    <li><b>Wenig Strom reicht.</b> Eine Kerze strahlt kaum heller als 10–15 lm. Gedimmt wirkt es echter, und das Flackern fällt mehr auf.</li>
+    <li><b>LEDs übereinander statt nebeneinander.</b> Mit Versatz läuft die Bewegung von unten nach oben, wie bei einer Flamme, die sich streckt.</li>
+  </ul>
+</div></section>
+
+<script>
+{
+const P=[
+ {k:'tau',l:'Trägheit',u:'ms',min:5,max:400,st:5,d:'Wie langsam die Helligkeit ihrem Ziel folgt. Je höher, desto weicher wirkt es.'},
+ {k:'rate',l:'Zielwechsel',u:'/s',min:.5,max:30,st:.5,d:'Wie oft pro Sekunde eine neue Zielhelligkeit gewürfelt wird.'},
+ {k:'lo',l:'Min-Helligkeit',u:'',min:.1,max:1,st:.01,d:'Die Untergrenze im normalen Flackern. Unter 0,6 wirkt es schnell unruhig.'},
+ {k:'hi',l:'Max-Helligkeit',u:'',min:.3,max:1,st:.01},
+ {k:'jit',l:'Zittern',u:'',min:0,max:.15,st:.005,d:'Feines, schnelles Rauschen über dem Grundverlauf.'},
+ {k:'gust',l:'Windstöße',u:'/min',min:0,max:30,st:.5,g:1,d:'Seltene Einbrüche, als würde jemand vorbeilaufen.'},
+ {k:'depth',l:'Windstoß-Tiefe',u:'',min:0,max:.8,st:.05},
+ {k:'coup',l:'LED-Kopplung',u:'',min:0,max:1,st:.05,g:1,d:'Bei 1 und ohne Versatz flackern alle LEDs gleich – dann bringen mehr LEDs nichts. Bei 0 flackert jede für sich.'},
+ {k:'lag',l:'Versatz pro LED',u:'ms',min:0,max:300,st:10,d:'Jede LED weiter oben folgt mit dieser Verzögerung. Ab 2 LEDs entsteht Bewegung.'},
+ {k:'K',l:'Farbtemperatur',u:'K',min:1500,max:3000,st:50,g:1,d:'Der Wert bei voller Helligkeit. Eine echte Kerze hat etwa 1850–1950 K.'},
+ {k:'shift',l:'Farb-Kopplung',u:'K',min:0,max:900,st:25,d:'Um so viel Kelvin wird es röter, wenn die Helligkeit sinkt.'},
+ {k:'speed',l:'Zeitlupe',u:'×',min:.1,max:2,st:.1,g:1,d:'Betrifft nur die Simulation, nicht den Export.'}
+];
+const PR={
+ 'Ruhige Kerze':{tau:120,rate:3,lo:.78,hi:1,jit:.015,gust:1,depth:.35,coup:.8,lag:60,K:1900,shift:300},
+ 'Teelicht':{tau:70,rate:5,lo:.7,hi:1,jit:.03,gust:3,depth:.4,coup:.6,lag:40,K:1800,shift:400},
+ 'Kirchenkerze':{tau:250,rate:1.5,lo:.88,hi:1,jit:.01,gust:.5,depth:.2,coup:.9,lag:30,K:2000,shift:200},
+ 'Zugluft':{tau:50,rate:8,lo:.5,hi:1,jit:.04,gust:12,depth:.6,coup:.5,lag:90,K:1850,shift:500},
+ 'Feuerschale':{tau:35,rate:12,lo:.35,hi:1,jit:.06,gust:6,depth:.5,coup:.25,lag:150,K:1650,shift:700},
+ 'Billig-LED':{tau:5,rate:25,lo:.2,hi:1,jit:0,gust:0,depth:0,coup:1,lag:0,K:2400,shift:0}
+};
+let S=Object.assign({n:2,speed:1,preset:'Teelicht'},PR['Teelicht']);
+try{const s=JSON.parse(localStorage.getItem('kerzenlabor')||'null');if(s)Object.assign(S,s)}catch(e){}
+const save=()=>{try{localStorage.setItem('kerzenlabor',JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const fmt=(p,v)=>(p.st<1?(+v).toFixed(p.st<.01?3:2):Math.round(v))+(p.u?' '+p.u:'');
+
+$('ctls').innerHTML=P.map(p=>`${p.g?'<div class="grp"></div>':''}<div class="ctl"><label for="c_${p.k}">${p.l}</label><output id="o_${p.k}"></output><input type="range" id="c_${p.k}" min="${p.min}" max="${p.max}" step="${p.st}">${p.d?`<small>${p.d}</small>`:''}</div>`).join('');
+$('presets').innerHTML=Object.keys(PR).map(n=>`<button class="chip" data-p="${n}">${n}</button>`).join('');
+$('ledsel').innerHTML=[1,2,3].map(n=>`<button class="chip" data-n="${n}">${n} LED${n>1?'s':''}</button>`).join('');
+
+function syncUI(){
+  for(const p of P){$('c_'+p.k).value=S[p.k];$('o_'+p.k).textContent=fmt(p,S[p.k])}
+  document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===S.preset));
+  document.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===S.n));
+  $('tag').textContent=(S.preset||'Eigene Einstellung')+' · '+S.n+' LED'+(S.n>1?'s':'');
+  writeCode();save();
+}
+for(const p of P)$('c_'+p.k).addEventListener('input',e=>{S[p.k]=+e.target.value;if(p.k!=='speed')S.preset='';syncUI()});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;Object.assign(S,PR[b.dataset.p]);S.preset=b.dataset.p;syncUI()});
+$('ledsel').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(!b)return;S.n=+b.dataset.n;syncUI()});
+
+/* ---- Simulation: 20-ms-Ticks, identisch zum Export ---- */
+const DT=.02,HL=32,TR=300;
+let shared=1,gust=0,gustT=0,hp=0;const hist=new Float32Array(HL).fill(1);
+const L=[0,1,2].map(()=>({lvl:1,own:1,jit:0,b:1,tr:new Float32Array(TR).fill(1)}));
+let trp=0;
+function tick(){
+  const a=1-Math.exp(-DT*1000/S.tau),R=Math.random;
+  if(R()<S.rate*DT)shared=S.lo+R()*(S.hi-S.lo);
+  if(R()<S.gust/60*DT)gustT=S.depth;
+  gustT*=Math.exp(-DT/.35);
+  gust+=(gustT-gust)*(1-Math.exp(-DT/.06));
+  hist[hp]=shared;
+  for(let i=0;i<3;i++){
+    const o=L[i];
+    if(R()<S.rate*DT)o.own=S.lo+R()*(S.hi-S.lo);
+    const d=Math.round(i*S.lag/20),s=hist[(hp-d+HL*4)%HL];
+    const t=S.coup*s+(1-S.coup)*o.own;
+    o.lvl+=(t-o.lvl)*a;
+    o.jit+=((R()*2-1)-o.jit)*.5;
+    o.b=Math.min(1,Math.max(0,o.lvl*(1-gust)+S.jit*o.jit));
+    o.tr[trp]=o.b;
+  }
+  hp=(hp+1)%HL;trp=(trp+1)%TR;
+}
+function kRGB(k){
+  const t=k/100;let r,g,b;
+  r=t<=66?255:329.698727446*Math.pow(t-60,-.1332047592);
+  g=t<=66?99.4708025861*Math.log(t)-161.1195681661:288.1221695283*Math.pow(t-60,-.0755148492);
+  b=t>=66?255:t<=19?0:138.5177312231*Math.log(t-10)-305.0447927307;
+  const c=v=>Math.max(0,Math.min(255,v));return[c(r),c(g),c(b)];
+}
+const ledCol=o=>kRGB(S.K-S.shift*(1-o.b));
+
+/* ---- Zeichnen ---- */
+const cv=$('cv'),cx=cv.getContext('2d'),tr=$('tr'),tx=tr.getContext('2d');
+let W=0,H=0,TW=0,TH=0;const dpr=Math.min(2,window.devicePixelRatio||1);
+const fit=()=>{W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;TW=tr.clientWidth;TH=tr.clientHeight;tr.width=TW*dpr;tr.height=TH*dpr};
+const ro=new ResizeObserver(fit);ro.observe(cv);ro.observe(tr);
+const LPOS=[[[0,.1]],[[-.13,.04],[.11,.3]],[[.02,.02],[-.16,.2],[.14,.38]]];
+const NORM=[1,.72,.58]; /* gleiche Gesamthelligkeit, egal wie viele LEDs */
+
+function candlePath(x,y,w,h){
+  const p=new Path2D(),r=w*.08;
+  p.moveTo(x,y+h*.04);
+  p.bezierCurveTo(x+w*.25,y-h*.02,x+w*.35,y+h*.05,x+w*.5,y+h*.06);
+  p.bezierCurveTo(x+w*.65,y+h*.05,x+w*.8,y-h*.03,x+w,y+h*.02);
+  p.lineTo(x+w,y+h-r);p.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  p.lineTo(x+r,y+h);p.quadraticCurveTo(x,y+h,x,y+h-r);p.closePath();return p;
+}
+function draw(){
+  const c=cx;c.setTransform(dpr,0,0,dpr,0,0);
+  const n=S.n,leds=L.slice(0,n),cols=leds.map(ledCol);
+  let avg=[0,0,0],ab=0;leds.forEach((o,i)=>{ab+=o.b/n;for(let j=0;j<3;j++)avg[j]+=cols[i][j]*o.b/n});
+  const cw=Math.min(W*.3,H*.34,190),ch=cw*1.75,x=W/2-cw/2,y=H*.86-ch,tableY=H*.86;
+  /* Lichtschwerpunkt: wandert mit der hellsten LED */
+  let sx=0,sy=0,sw=0;leds.forEach((o,i)=>{const w=o.b**4;sx+=LPOS[n-1][i][0]*w;sy+=LPOS[n-1][i][1]*w;sw+=w});
+  const lcx=W/2+(sw?sx/sw:0)*cw*2.2,lcy=y+ch*(.08+(sw?sy/sw:0)*1.4);
+  /* Wand */
+  c.fillStyle='#0c0908';c.fillRect(0,0,W,H);
+  let g=c.createRadialGradient(lcx,lcy,10,lcx,lcy,Math.max(W,H)*.75);
+  const A=`rgba(${avg.map(Math.round)},`;
+  g.addColorStop(0,A+(.55*ab)+')');g.addColorStop(.35,A+(.18*ab)+')');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  /* Tisch */
+  c.fillStyle='#120d0a';c.fillRect(0,tableY,W,H-tableY);
+  g=c.createRadialGradient(W/2,tableY+4,4,W/2,tableY+4,cw*2.2);
+  g.addColorStop(0,A+(.45*ab)+')');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.save();c.translate(0,tableY);c.scale(1,.25);c.translate(0,-tableY);c.fillStyle=g;c.fillRect(0,tableY-cw*3,W,cw*6);c.restore();
+  /* Kerzenkörper */
+  const path=candlePath(x,y,cw,ch);
+  g=c.createLinearGradient(x,0,x+cw,0);
+  g.addColorStop(0,'#3a2f27');g.addColorStop(.45,'#5a4a3d');g.addColorStop(1,'#2a221c');
+  c.fillStyle=g;c.fill(path);
+  c.save();c.clip(path);c.globalCompositeOperation='lighter';
+  leds.forEach((o,i)=>{
+    const [px,py]=LPOS[n-1][i],lx=W/2+px*cw,ly=y+ch*(.08+py),col=cols[i];
+    const rad=cw*(.32+.3*o.b),k=NORM[n-1]*o.b;
+    let gg=c.createRadialGradient(lx,ly,0,lx,ly,rad*1.5);
+    gg.addColorStop(0,`rgba(${col.map(Math.round)},${Math.min(1,1.1*k)})`);
+    gg.addColorStop(.3,`rgba(${col.map(Math.round)},${.5*k})`);
+    gg.addColorStop(1,'rgba(0,0,0,0)');
+    c.fillStyle=gg;c.fillRect(x-cw,y-ch,cw*3,ch*3);
+  });
+  /* Wachs-Rand heller */
+  const rim=c.createLinearGradient(0,y,0,y+ch*.15);
+  rim.addColorStop(0,A+(.6*ab)+')');rim.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=rim;c.fillRect(x,y-10,cw,ch*.2);
+  c.restore();
+  /* Kontur + Halo */
+  c.strokeStyle='rgba(255,230,200,.08)';c.lineWidth=1;c.stroke(path);
+  c.globalCompositeOperation='lighter';
+  g=c.createRadialGradient(lcx,lcy,0,lcx,lcy,cw*1.1);
+  g.addColorStop(0,A+(.25*ab)+')');g.addColorStop(1,'rgba(0,0,0,0)');
+  c.fillStyle=g;c.fillRect(0,0,W,H);c.globalCompositeOperation='source-over';
+  drawTrace(cols);
+}
+function drawTrace(cols){
+  const c=tx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,TW,TH);
+  const pad=24,h=TH-pad-6,w=TW;
+  c.strokeStyle='#3a2e27';c.fillStyle='#b3a596';c.font='12px Manrope';c.lineWidth=1;
+  for(const v of[0,.5,1]){const yy=6+h*(1-v);c.beginPath();c.moveTo(30,yy);c.lineTo(w,yy);c.stroke();c.fillText(v===0?'0':v===1?'100%':'50%',0,yy+4)}
+  c.fillText('vor 6 s',30,TH-4);c.textAlign='right';c.fillText('jetzt',w,TH-4);c.textAlign='left';
+  c.lineWidth=1.8;
+  for(let i=0;i<S.n;i++){
+    const o=L[i];c.strokeStyle=`rgb(${cols[i].map(v=>Math.round(Math.max(v,60)))})`;c.globalAlpha=1-i*.25;c.beginPath();
+    for(let k=0;k<TR;k++){const v=o.tr[(trp+k)%TR],xx=30+(w-30)*k/(TR-1),yy=6+h*(1-v);k?c.lineTo(xx,yy):c.moveTo(xx,yy)}
+    c.stroke();
+  }
+  c.globalAlpha=1;
+}
+let last=performance.now(),acc=0,lastUI=0;
+function loop(now){
+  acc+=Math.min(.25,(now-last)/1000)*S.speed;last=now;
+  while(acc>=DT){tick();acc-=DT}
+  if(W)draw();
+  if(now-lastUI>120){lastUI=now;readouts()}
+  requestAnimationFrame(loop);
+}
+function readouts(){
+  $('leds').innerHTML=L.slice(0,S.n).map((o,i)=>{
+    const col=ledCol(o),pb=Math.pow(o.b,2.2),p=col.map(v=>Math.round(v*pb));
+    return `<div class="led"><span class="sw" style="background:rgb(${col.map(v=>Math.round(v*o.b))})"></span><span><b>LED ${i+1}${S.n>1?(i===0?' (unten)':i===S.n-1?' (oben)':' (Mitte)'):''}</b><code>R ${p[0]} · G ${p[1]} · B ${p[2]} · ${Math.round(S.K-S.shift*(1-o.b))} K</code></span></div>`;
+  }).join('');
+}
+
+/* ---- Export ---- */
+function writeCode(){
+  const f=v=>(+v).toFixed(3).replace(/\.?0+$/,'')+'f';
+  $('code').textContent=`// LED-Kerze – Export aus dem LED-Kerzen-Labor${S.preset?' (Preset: '+S.preset+')':''}
+// candleTick() alle 20 ms aufrufen, setLed() an deine Hardware anpassen.
+#include <Arduino.h>
+#define NUM_LEDS ${S.n}
+const float TAU_MS        = ${f(S.tau)};   // Trägheit
+const float RATE          = ${f(S.rate)};   // Zielwechsel pro s
+const float LO            = ${f(S.lo)};
+const float HI            = ${f(S.hi)};
+const float JITTER        = ${f(S.jit)};
+const float GUSTS_PER_MIN = ${f(S.gust)};
+const float GUST_DEPTH    = ${f(S.depth)};
+const float COUPLING      = ${f(S.coup)};
+const float LAG_MS        = ${f(S.lag)};   // Versatz pro LED
+const float KELVIN        = ${f(S.K)};
+const float SHIFT_K       = ${f(S.shift)};
+const float GAMMA         = 2.2f;
+const float DT            = 0.02f;  // 50 Hz
+
+float lvl[NUM_LEDS], own[NUM_LEDS], jit[NUM_LEDS];
+float shared = HI, gust = 0, gustT = 0;
+float hist[32]; uint8_t hp = 0;
+
+void setLed(int i, uint8_t r, uint8_t g, uint8_t b);  // z.B. LEDC-PWM oder FastLED
+
+static inline float frand() { return random(100000) / 100000.0f; }
+
+void kelvinRGB(float k, float &r, float &g, float &b) {
+  float t = k / 100.0f;
+  r = t <= 66 ? 255 : 329.698727f * powf(t - 60, -0.1332048f);
+  g = t <= 66 ? 99.4708026f * logf(t) - 161.1195682f
+              : 288.1221695f * powf(t - 60, -0.0755148f);
+  b = t >= 66 ? 255 : (t <= 19 ? 0 : 138.5177312f * logf(t - 10) - 305.0447927f);
+  r = constrain(r, 0, 255); g = constrain(g, 0, 255); b = constrain(b, 0, 255);
+}
+
+void candleSetup() {
+  for (int i = 0; i < NUM_LEDS; i++) { lvl[i] = own[i] = HI; jit[i] = 0; }
+  for (int i = 0; i < 32; i++) hist[i] = HI;
+}
+
+void candleTick() {
+  const float a = 1.0f - expf(-DT * 1000.0f / TAU_MS);
+  if (frand() < RATE * DT) shared = LO + frand() * (HI - LO);
+  if (frand() < GUSTS_PER_MIN / 60.0f * DT) gustT = GUST_DEPTH;
+  gustT *= expf(-DT / 0.35f);
+  gust  += (gustT - gust) * (1.0f - expf(-DT / 0.06f));
+  hist[hp] = shared;
+
+  for (int i = 0; i < NUM_LEDS; i++) {
+    if (frand() < RATE * DT) own[i] = LO + frand() * (HI - LO);
+    int d = lroundf(i * LAG_MS / 20.0f);
+    float s = hist[(hp - d + 128) % 32];
+    float t = COUPLING * s + (1.0f - COUPLING) * own[i];
+    lvl[i] += (t - lvl[i]) * a;
+    jit[i] += ((frand() * 2 - 1) - jit[i]) * 0.5f;
+    float b = constrain(lvl[i] * (1 - gust) + JITTER * jit[i], 0.0f, 1.0f);
+
+    float r, g, bl;
+    kelvinRGB(KELVIN - SHIFT_K * (1 - b), r, g, bl);
+    float pb = powf(b, GAMMA);
+    setLed(i, r * pb, g * pb, bl * pb);
+  }
+  hp = (hp + 1) % 32;
+}`;
+}
+$('copy').addEventListener('click',async()=>{
+  const b=$('copy');
+  try{await navigator.clipboard.writeText($('code').textContent);b.textContent='Kopiert'}
+  catch(e){const r=document.createRange();r.selectNodeContents($('code'));const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Markiert – Strg+C'}
+  setTimeout(()=>b.textContent='Code kopieren',1800);
+});
+
+syncUI();fit();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
