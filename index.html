@@ -124,6 +124,7 @@ const P=[
  {k:'gf',l:'Windstoß-Schwingung',u:'Hz',min:0,max:15,st:.5,d:'Echte Flammen schwingen nach einem Luftzug mit ca. 5–10 Hz und beruhigen sich in 1–2 s wieder. Bei 0 gibt es nur einen Einbruch.'},
  {k:'coup',l:'LED-Kopplung',u:'',min:0,max:1,st:.05,g:1,d:'Bei 1 und ohne Versatz flackern alle LEDs gleich – dann bringen mehr LEDs nichts. Bei 0 flackert jede für sich.'},
  {k:'lag',l:'Versatz pro LED',u:'ms',min:0,max:300,st:10,d:'Jede LED weiter oben folgt mit dieser Verzögerung. Ab 2 LEDs entsteht Bewegung.'},
+ {k:'dist',l:'LED-Abstand',u:'mm',min:4,max:35,st:1,d:'Betrifft nur die Darstellung (Kerze mit 70 mm Durchmesser). Dicht gesetzt wirkt es wie eine einzige Flamme, die sich bewegt, weit auseinander wie mehrere Lichtpunkte.'},
  {k:'K',l:'Farbtemperatur',u:'K',min:1500,max:3000,st:50,g:1,d:'Der Wert bei voller Helligkeit. Eine echte Kerze hat etwa 1850–1950 K.'},
  {k:'shift',l:'Farb-Kopplung',u:'K',min:0,max:900,st:25,d:'RGB-LEDs werden beim Abdunkeln um so viel Kelvin röter. Bei einfarbigen LEDs sinkt Weiß dann stärker als Gelb, Orange und Rot, und die Mischung wird wärmer.'},
  {k:'speed',l:'Zeitlupe',u:'×',min:.1,max:2,st:.1,g:1,d:'Betrifft nur die Simulation, nicht den Export.'}
@@ -138,7 +139,7 @@ const PR={
  'Billig-LED':{tau:5,rate:25,lo:.2,hi:1,jit:0,gust:0,depth:0,gf:0,coup:1,lag:0,K:2400,shift:0}
 };
 const COL={rgb:{n:'RGB-LED (Kelvin)'},ww:{n:'Warmweiß (~3000 K)',c:[255,180,107]},ge:{n:'Gelb / Amber (590 nm)',c:[255,176,0]},or:{n:'Orange (605 nm)',c:[255,110,0]},rt:{n:'Rot (625 nm)',c:[255,30,0]}};
-let S=Object.assign({n:2,speed:1,preset:'Echte Kerze (gemessen)',cols:['ww','ge','or'],gain:[1,.8,.6]},PR['Echte Kerze (gemessen)']);
+let S=Object.assign({n:2,speed:1,preset:'Echte Kerze (gemessen)',cols:['ww','ge','or'],gain:[1,.8,.6],dist:10},PR['Echte Kerze (gemessen)']);
 try{const s=JSON.parse(localStorage.getItem('kerzenlabor')||'null');if(s)Object.assign(S,s)}catch(e){}
 const save=()=>{try{localStorage.setItem('kerzenlabor',JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
@@ -162,7 +163,7 @@ function syncUI(){
   $('tag').textContent=(S.preset||'Eigene Einstellung')+' · '+S.n+' LED'+(S.n>1?'s':'');
   writeCode();save();
 }
-for(const p of P)$('c_'+p.k).addEventListener('input',e=>{S[p.k]=+e.target.value;if(p.k!=='speed')S.preset='';syncUI()});
+for(const p of P)$('c_'+p.k).addEventListener('input',e=>{S[p.k]=+e.target.value;if(p.k!=='speed'&&p.k!=='dist')S.preset='';syncUI()});
 $('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;Object.assign(S,PR[b.dataset.p]);S.preset=b.dataset.p;syncUI()});
 $('ledsel').addEventListener('click',e=>{const b=e.target.closest('[data-n]');if(!b)return;S.n=+b.dataset.n;syncUI()});
 
@@ -212,7 +213,8 @@ const cv=$('cv'),cx=cv.getContext('2d'),tr=$('tr'),tx=tr.getContext('2d');
 let W=0,H=0,TW=0,TH=0;const dpr=Math.min(2,window.devicePixelRatio||1);
 const fit=()=>{W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;TW=tr.clientWidth;TH=tr.clientHeight;tr.width=TW*dpr;tr.height=TH*dpr};
 const ro=new ResizeObserver(fit);ro.observe(cv);ro.observe(tr);
-const LPOS=[[[0,.1]],[[-.13,.04],[.11,.3]],[[.02,.02],[-.16,.2],[.14,.38]]];
+/* Positionen in Vielfachen des LED-Abstands: [x, y nach unten] */
+const LPOS=[[[0,0]],[[-.35,0],[.35,1]],[[0,0],[-.45,1],[.4,2]]];
 const NORM=[1,.72,.58]; /* gleiche Gesamthelligkeit, egal wie viele LEDs */
 
 function candlePath(x,y,w,h){
@@ -229,8 +231,10 @@ function draw(){
   let avg=[0,0,0],ab=0;outs.forEach(q=>{ab+=q.v/n;for(let j=0;j<3;j++)avg[j]+=q.c[j]*q.v/n});
   const cw=Math.min(W*.3,H*.34,190),ch=cw*1.75,x=W/2-cw/2,y=H*.86-ch,tableY=H*.86;
   /* Lichtschwerpunkt: wandert mit der hellsten LED */
-  let sx=0,sy=0,sw=0;outs.forEach((q,i)=>{const w=q.v**4;sx+=LPOS[n-1][i][0]*w;sy+=LPOS[n-1][i][1]*w;sw+=w});
-  const lcx=W/2+(sw?sx/sw:0)*cw*2.2,lcy=y+ch*(.08+(sw?sy/sw:0)*1.4);
+  const mm=cw/70,top=Math.max(12,30-S.dist*(n-1)*.5);
+  const pos=outs.map((q,i)=>{const[a,b]=LPOS[n-1][i];return[W/2+a*S.dist*mm,y+mm*(top+b*S.dist)]});
+  let sx=0,sy=0,sw=0;outs.forEach((q,i)=>{const w=q.v**4;sx+=pos[i][0]*w;sy+=pos[i][1]*w;sw+=w});
+  const lcx=sw?W/2+(sx/sw-W/2)*2.5:W/2,lcy=sw?sy/sw:y+mm*top;
   /* Wand */
   c.fillStyle='#0c0908';c.fillRect(0,0,W,H);
   let g=c.createRadialGradient(lcx,lcy,10,lcx,lcy,Math.max(W,H)*.75);
@@ -249,7 +253,7 @@ function draw(){
   c.fillStyle=g;c.fill(path);
   c.save();c.clip(path);c.globalCompositeOperation='lighter';
   outs.forEach((q,i)=>{
-    const [px,py]=LPOS[n-1][i],lx=W/2+px*cw,ly=y+ch*(.08+py),col=q.c;
+    const[lx,ly]=pos[i],col=q.c;
     const rad=cw*(.32+.3*q.v),k=NORM[n-1]*q.v;
     let gg=c.createRadialGradient(lx,ly,0,lx,ly,rad*1.5);
     gg.addColorStop(0,`rgba(${col.map(Math.round)},${Math.min(1,1.1*k)})`);

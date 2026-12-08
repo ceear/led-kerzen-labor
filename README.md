@@ -7,7 +7,7 @@ Interaktive Simulation einer LED-Kerze mit 1–3 LEDs in einer Wachshülle – z
 ## Funktionen
 
 - Presets: Echte Kerze (gemessen), Ruhige Kerze, Teelicht, Kirchenkerze, Zugluft, Feuerschale, Billig-LED
-- Regler für Trägheit, Zielwechsel, Helligkeitsbereich, Zittern, Windstöße (Stärke und Schwingfrequenz), LED-Kopplung, Versatz pro LED, Farbtemperatur und Farb-Kopplung
+- Regler für Trägheit, Zielwechsel, Helligkeitsbereich, Zittern, Windstöße (Stärke und Schwingfrequenz), LED-Kopplung, Versatz pro LED, LED-Abstand, Farbtemperatur und Farb-Kopplung
 - Farbe und Pegel pro LED wählbar: RGB-LED (Kelvin), Warmweiß, Gelb/Amber, Orange, Rot – zum Ausprobieren von Mischungen aus einfachen bedrahteten LEDs
 - Helligkeitsverlauf der letzten 6 Sekunden und PWM-Werte pro LED (Gamma 2,2)
 - Export als Arduino-/ESP32-Code mit den aktuellen Werten (12-Bit-PWM für einfarbige LEDs, RGB für adressierbare) – gleiche 20-ms-Tick-Logik wie die Simulation
