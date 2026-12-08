@@ -48,6 +48,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .ctl small{grid-column:1/-1;color:var(--mute);font-size:13px;line-height:1.35}
 .ctl input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px;margin:0}
 .grp{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.lc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;margin-bottom:14px}
+.lc b{font-size:15px}.lc output{font:13px 'JetBrains Mono',monospace;color:var(--acc)}
+.lc select{grid-column:1/-1;min-height:44px;font:16px Manrope,sans-serif;color:var(--ink);background:#14100e;border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.lc input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px;margin:0}
 @media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.stage{height:clamp(340px,58vh,460px)}}
 </style>
 <section class="band" style="padding-top:0"><div class="wrap main">
@@ -59,6 +63,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <div class="row" id="presets"></div>
     <p class="lbl">Anzahl LEDs</p>
     <div class="row" id="ledsel"></div>
+    <div id="ledcfg"></div>
     <div id="ctls"></div>
   </div>
 </div></section>
@@ -76,7 +81,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 </style>
 <section class="band" style="padding-top:0"><div class="wrap lower">
   <div class="card"><h2>Helligkeit der letzten 6 Sekunden</h2><div class="fig"><canvas id="tr"></canvas></div></div>
-  <div class="card"><h2>PWM-Werte (Gamma 2,2)</h2><div class="leds" id="leds"></div>
+  <div class="card"><h2>Ausgabe je LED (Gamma 2,2)</h2><div class="leds" id="leds"></div>
     <p class="lbl" style="margin-top:14px">Das sind die Werte, die der Code an die LED schicken würde. Am Bildschirm wird ohne Gamma dargestellt.</p></div>
 </div></section>
 
@@ -120,7 +125,7 @@ const P=[
  {k:'coup',l:'LED-Kopplung',u:'',min:0,max:1,st:.05,g:1,d:'Bei 1 und ohne Versatz flackern alle LEDs gleich – dann bringen mehr LEDs nichts. Bei 0 flackert jede für sich.'},
  {k:'lag',l:'Versatz pro LED',u:'ms',min:0,max:300,st:10,d:'Jede LED weiter oben folgt mit dieser Verzögerung. Ab 2 LEDs entsteht Bewegung.'},
  {k:'K',l:'Farbtemperatur',u:'K',min:1500,max:3000,st:50,g:1,d:'Der Wert bei voller Helligkeit. Eine echte Kerze hat etwa 1850–1950 K.'},
- {k:'shift',l:'Farb-Kopplung',u:'K',min:0,max:900,st:25,d:'Um so viel Kelvin wird es röter, wenn die Helligkeit sinkt.'},
+ {k:'shift',l:'Farb-Kopplung',u:'K',min:0,max:900,st:25,d:'RGB-LEDs werden beim Abdunkeln um so viel Kelvin röter. Bei einfarbigen LEDs sinkt Weiß dann stärker als Gelb, Orange und Rot, und die Mischung wird wärmer.'},
  {k:'speed',l:'Zeitlupe',u:'×',min:.1,max:2,st:.1,g:1,d:'Betrifft nur die Simulation, nicht den Export.'}
 ];
 const PR={
@@ -132,13 +137,20 @@ const PR={
  'Feuerschale':{tau:35,rate:12,lo:.35,hi:1,jit:.06,gust:6,depth:.5,gf:10,coup:.25,lag:150,K:1650,shift:700},
  'Billig-LED':{tau:5,rate:25,lo:.2,hi:1,jit:0,gust:0,depth:0,gf:0,coup:1,lag:0,K:2400,shift:0}
 };
-let S=Object.assign({n:2,speed:1,preset:'Echte Kerze (gemessen)'},PR['Echte Kerze (gemessen)']);
+const COL={rgb:{n:'RGB-LED (Kelvin)'},ww:{n:'Warmweiß (~3000 K)',c:[255,180,107]},ge:{n:'Gelb / Amber (590 nm)',c:[255,176,0]},or:{n:'Orange (605 nm)',c:[255,110,0]},rt:{n:'Rot (625 nm)',c:[255,30,0]}};
+let S=Object.assign({n:2,speed:1,preset:'Echte Kerze (gemessen)',cols:['ww','ge','or'],gain:[1,.8,.6]},PR['Echte Kerze (gemessen)']);
 try{const s=JSON.parse(localStorage.getItem('kerzenlabor')||'null');if(s)Object.assign(S,s)}catch(e){}
 const save=()=>{try{localStorage.setItem('kerzenlabor',JSON.stringify(S))}catch(e){}};
 const $=id=>document.getElementById(id);
 const fmt=(p,v)=>(p.st<1?(+v).toFixed(p.st<.01?3:2):Math.round(v))+(p.u?' '+p.u:'');
 
 $('ctls').innerHTML=P.map(p=>`${p.g?'<div class="grp"></div>':''}<div class="ctl"><label for="c_${p.k}">${p.l}</label><output id="o_${p.k}"></output><input type="range" id="c_${p.k}" min="${p.min}" max="${p.max}" step="${p.st}">${p.d?`<small>${p.d}</small>`:''}</div>`).join('');
+$('ledcfg').innerHTML=[0,1,2].map(i=>`<div class="lc" id="lc${i}"><b id="ln${i}"></b><output id="lo${i}"></output><select id="lt${i}" aria-label="Farbe LED ${i+1}">${Object.keys(COL).map(k=>`<option value="${k}">${COL[k].n}</option>`).join('')}</select><input type="range" id="lg${i}" min=".1" max="1" step=".05" aria-label="Pegel LED ${i+1}"></div>`).join('');
+for(let i=0;i<3;i++){
+  $('lt'+i).addEventListener('change',e=>{S.cols[i]=e.target.value;syncUI()});
+  $('lg'+i).addEventListener('input',e=>{S.gain[i]=+e.target.value;syncUI()});
+}
+const posName=(i,n)=>n===1?'':i===0?' (unten)':i===n-1?' (oben)':' (Mitte)';
 $('presets').innerHTML=Object.keys(PR).map(n=>`<button class="chip" data-p="${n}">${n}</button>`).join('');
 $('ledsel').innerHTML=[1,2,3].map(n=>`<button class="chip" data-n="${n}">${n} LED${n>1?'s':''}</button>`).join('');
 
@@ -146,6 +158,7 @@ function syncUI(){
   for(const p of P){$('c_'+p.k).value=S[p.k];$('o_'+p.k).textContent=fmt(p,S[p.k])}
   document.querySelectorAll('[data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===S.preset));
   document.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===S.n));
+  for(let i=0;i<3;i++){$('lc'+i).style.display=i<S.n?'':'none';$('ln'+i).textContent='LED '+(i+1)+posName(i,S.n);$('lt'+i).value=S.cols[i];$('lg'+i).value=S.gain[i];$('lo'+i).textContent='Pegel '+Math.round(S.gain[i]*100)+' %'}
   $('tag').textContent=(S.preset||'Eigene Einstellung')+' · '+S.n+' LED'+(S.n>1?'s':'');
   writeCode();save();
 }
@@ -175,8 +188,8 @@ function tick(){
     o.jit+=((R()*2-1)-o.jit)*.5;
     const osc=1+env*Math.sin(ph-2*Math.PI*S.gf*i*S.lag/1000);
     o.b=Math.min(1,Math.max(0,o.lvl*(1-gust)*osc+S.jit*o.jit));
-    o.tr[trp]=o.b;
   }
+  for(let i=0;i<3;i++)L[i].tr[trp]=ledOut(i).v;
   hp=(hp+1)%HL;trp=(trp+1)%TR;
 }
 function kRGB(k){
@@ -186,7 +199,13 @@ function kRGB(k){
   b=t>=66?255:t<=19?0:138.5177312231*Math.log(t-10)-305.0447927307;
   const c=v=>Math.max(0,Math.min(255,v));return[c(r),c(g),c(b)];
 }
-const ledCol=o=>kRGB(S.K-S.shift*(1-o.b));
+/* Ausgabe je LED: Farbe c und Intensität v (0..1, linear vor Gamma) */
+const ledExp=i=>{const s=S.shift/900,t=S.cols[i];return t==='rgb'?1:t==='ww'?1+1.5*s:1-.6*s};
+function ledOut(i){
+  const o=L[i],t=S.cols[i],g=S.gain[i];
+  if(t==='rgb')return{c:kRGB(S.K-S.shift*(1-o.b)),v:g*o.b};
+  return{c:COL[t].c,v:g*Math.pow(o.b,ledExp(i))};
+}
 
 /* ---- Zeichnen ---- */
 const cv=$('cv'),cx=cv.getContext('2d'),tr=$('tr'),tx=tr.getContext('2d');
@@ -206,11 +225,11 @@ function candlePath(x,y,w,h){
 }
 function draw(){
   const c=cx;c.setTransform(dpr,0,0,dpr,0,0);
-  const n=S.n,leds=L.slice(0,n),cols=leds.map(ledCol);
-  let avg=[0,0,0],ab=0;leds.forEach((o,i)=>{ab+=o.b/n;for(let j=0;j<3;j++)avg[j]+=cols[i][j]*o.b/n});
+  const n=S.n,leds=L.slice(0,n),outs=leds.map((o,i)=>ledOut(i)),cols=outs.map(q=>q.c);
+  let avg=[0,0,0],ab=0;outs.forEach(q=>{ab+=q.v/n;for(let j=0;j<3;j++)avg[j]+=q.c[j]*q.v/n});
   const cw=Math.min(W*.3,H*.34,190),ch=cw*1.75,x=W/2-cw/2,y=H*.86-ch,tableY=H*.86;
   /* Lichtschwerpunkt: wandert mit der hellsten LED */
-  let sx=0,sy=0,sw=0;leds.forEach((o,i)=>{const w=o.b**4;sx+=LPOS[n-1][i][0]*w;sy+=LPOS[n-1][i][1]*w;sw+=w});
+  let sx=0,sy=0,sw=0;outs.forEach((q,i)=>{const w=q.v**4;sx+=LPOS[n-1][i][0]*w;sy+=LPOS[n-1][i][1]*w;sw+=w});
   const lcx=W/2+(sw?sx/sw:0)*cw*2.2,lcy=y+ch*(.08+(sw?sy/sw:0)*1.4);
   /* Wand */
   c.fillStyle='#0c0908';c.fillRect(0,0,W,H);
@@ -229,9 +248,9 @@ function draw(){
   g.addColorStop(0,'#3a2f27');g.addColorStop(.45,'#5a4a3d');g.addColorStop(1,'#2a221c');
   c.fillStyle=g;c.fill(path);
   c.save();c.clip(path);c.globalCompositeOperation='lighter';
-  leds.forEach((o,i)=>{
-    const [px,py]=LPOS[n-1][i],lx=W/2+px*cw,ly=y+ch*(.08+py),col=cols[i];
-    const rad=cw*(.32+.3*o.b),k=NORM[n-1]*o.b;
+  outs.forEach((q,i)=>{
+    const [px,py]=LPOS[n-1][i],lx=W/2+px*cw,ly=y+ch*(.08+py),col=q.c;
+    const rad=cw*(.32+.3*q.v),k=NORM[n-1]*q.v;
     let gg=c.createRadialGradient(lx,ly,0,lx,ly,rad*1.5);
     gg.addColorStop(0,`rgba(${col.map(Math.round)},${Math.min(1,1.1*k)})`);
     gg.addColorStop(.3,`rgba(${col.map(Math.round)},${.5*k})`);
@@ -275,18 +294,21 @@ function loop(now){
 }
 function readouts(){
   $('leds').innerHTML=L.slice(0,S.n).map((o,i)=>{
-    const col=ledCol(o),pb=Math.pow(o.b,2.2),p=col.map(v=>Math.round(v*pb));
-    return `<div class="led"><span class="sw" style="background:rgb(${col.map(v=>Math.round(v*o.b))})"></span><span><b>LED ${i+1}${S.n>1?(i===0?' (unten)':i===S.n-1?' (oben)':' (Mitte)'):''}</b><code>R ${p[0]} · G ${p[1]} · B ${p[2]} · ${Math.round(S.K-S.shift*(1-o.b))} K</code></span></div>`;
+    const q=ledOut(i),pb=Math.pow(q.v,2.2),t=S.cols[i];
+    const txt=t==='rgb'?(p=>`R ${p[0]} · G ${p[1]} · B ${p[2]} · ${Math.round(S.K-S.shift*(1-o.b))} K`)(q.c.map(v=>Math.round(v*pb))):`${COL[t].n} · PWM ${Math.round(pb*4095)} / 4095`;
+    return `<div class="led"><span class="sw" style="background:rgb(${q.c.map(v=>Math.round(v*q.v))})"></span><span><b>LED ${i+1}${posName(i,S.n)}</b><code>${txt}</code></span></div>`;
   }).join('');
 }
 
 /* ---- Export ---- */
 function writeCode(){
-  const f=v=>(+v).toFixed(3).replace(/\.?0+$/,'')+'f';
+  const f=v=>{let t=(+v).toFixed(3).replace(/0+$/,'');if(t.endsWith('.'))t+='0';return t+'f'},n=S.n,ix=[...Array(n).keys()];
+  const cs=ix.map(i=>S.cols[i]),anyRGB=cs.includes('rgb'),anyMono=cs.some(c=>c!=='rgb');
   $('code').textContent=`// LED-Kerze – Export aus dem LED-Kerzen-Labor${S.preset?' (Preset: '+S.preset+')':''}
-// candleTick() alle 20 ms aufrufen, setLed() an deine Hardware anpassen.
+// candleTick() alle 20 ms aufrufen. Ausgabe-Funktionen unten an deine Hardware anpassen.
+${ix.map(i=>`// LED ${i+1}${posName(i,n)}: ${COL[cs[i]].n}, Pegel ${Math.round(S.gain[i]*100)} %`).join('\n')}
 #include <Arduino.h>
-#define NUM_LEDS ${S.n}
+#define NUM_LEDS ${n}
 const float TAU_MS        = ${f(S.tau)};   // Trägheit
 const float RATE          = ${f(S.rate)};   // Zielwechsel pro s
 const float LO            = ${f(S.lo)};
@@ -297,19 +319,24 @@ const float GUST_DEPTH    = ${f(S.depth)};
 const float GUST_HZ       = ${f(S.gf)};   // 0 = nur Einbruch, sonst gedämpfte Schwingung
 const float COUPLING      = ${f(S.coup)};
 const float LAG_MS        = ${f(S.lag)};   // Versatz pro LED
-const float KELVIN        = ${f(S.K)};
-const float SHIFT_K       = ${f(S.shift)};
 const float GAMMA         = 2.2f;
 const float DT            = 0.02f;  // 50 Hz
+${anyRGB?`const float KELVIN        = ${f(S.K)};
+const float SHIFT_K       = ${f(S.shift)};
+`:''}
+const bool  LED_RGB[NUM_LEDS]  = {${ix.map(i=>cs[i]==='rgb'?'true':'false').join(', ')}};
+const float LED_GAIN[NUM_LEDS] = {${ix.map(i=>f(S.gain[i])).join(', ')}};
+const float LED_EXP[NUM_LEDS]  = {${ix.map(i=>f(ledExp(i))).join(', ')}};  // Farb-Kopplung bei einfarbigen LEDs
 
 float lvl[NUM_LEDS], own[NUM_LEDS], jit[NUM_LEDS];
 float shared = HI, gust = 0, gustT = 0, env = 0, ph = 0;
 float hist[32]; uint8_t hp = 0;
 
-void setLed(int i, uint8_t r, uint8_t g, uint8_t b);  // z.B. LEDC-PWM oder FastLED
-
+${anyMono?`void setLedMono(int i, uint16_t pwm12);                // z.B. ledcWrite(), 12 Bit
+`:''}${anyRGB?`void setLedRGB(int i, uint8_t r, uint8_t g, uint8_t b);  // z.B. FastLED
+`:''}
 static inline float frand() { return random(100000) / 100000.0f; }
-
+${anyRGB?`
 void kelvinRGB(float k, float &r, float &g, float &b) {
   float t = k / 100.0f;
   r = t <= 66 ? 255 : 329.698727f * powf(t - 60, -0.1332048f);
@@ -318,7 +345,7 @@ void kelvinRGB(float k, float &r, float &g, float &b) {
   b = t >= 66 ? 255 : (t <= 19 ? 0 : 138.5177312f * logf(t - 10) - 305.0447927f);
   r = constrain(r, 0, 255); g = constrain(g, 0, 255); b = constrain(b, 0, 255);
 }
-
+`:''}
 void candleSetup() {
   for (int i = 0; i < NUM_LEDS; i++) { lvl[i] = own[i] = HI; jit[i] = 0; }
   for (int i = 0; i < 32; i++) hist[i] = HI;
@@ -346,11 +373,16 @@ void candleTick() {
     float osc = 1 + env * sinf(ph - 2 * PI * GUST_HZ * i * LAG_MS / 1000.0f);
     float b = constrain(lvl[i] * (1 - gust) * osc + JITTER * jit[i], 0.0f, 1.0f);
 
-    float r, g, bl;
-    kelvinRGB(KELVIN - SHIFT_K * (1 - b), r, g, bl);
-    float pb = powf(b, GAMMA);
-    setLed(i, r * pb, g * pb, bl * pb);
-  }
+${anyRGB?`    if (LED_RGB[i]) {
+      float r, g, bl;
+      kelvinRGB(KELVIN - SHIFT_K * (1 - b), r, g, bl);
+      float pb = powf(LED_GAIN[i] * b, GAMMA);
+      setLedRGB(i, r * pb, g * pb, bl * pb);
+      continue;
+    }
+`:''}${anyMono?`    float v = LED_GAIN[i] * powf(b, LED_EXP[i]);
+    setLedMono(i, powf(v, GAMMA) * 4095);
+`:''}  }
   hp = (hp + 1) % 32;
 }`;
 }
